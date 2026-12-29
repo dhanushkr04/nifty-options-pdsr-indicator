@@ -2,20 +2,12 @@
  //@version=6
 indicator("NIFTY Options Support Resistance + AVG", overlay=true, max_lines_count=7, max_labels_count=7)
 
-//====================================================
-// 1. INPUTS
-//====================================================
-
 int STEP = 100
 
 bool showLabels = input.bool(true, "Show Price Labels")
 color supportColor = input.color(color.green, "Support Color")
 color resistanceColor = input.color(color.red, "Resistance Color")
 color avgColor = input.color(color.blue, "AVG Color")
-
-//====================================================
-// 2. CURRENT OPTION CONTRACT DETECTION
-//====================================================
 
 string ticker = syminfo.ticker
 string prefix = syminfo.prefix
@@ -30,16 +22,8 @@ int strike = na(strikeFloat) ? na : int(strikeFloat)
 
 bool strikeOk = not na(strike) and strike > 3 * STEP
 
-//====================================================
-// 3. SYMBOL GENERATOR
-//====================================================
-
 f_symbol(string type, int k) =>
     prefix + ":NIFTY" + expiryCode + type + str.tostring(k)
-
-//====================================================
-// 4. PREVIOUS TRADING SESSION DETECTION
-//====================================================
 
 [idxDay, idxPrevDay] = request.security(
      prefix + ":NIFTY",
@@ -51,10 +35,6 @@ f_symbol(string type, int k) =>
 
 int today = time_tradingday
 int prevDay = idxDay < today ? idxDay : idxPrevDay
-
-//====================================================
-// 5. PREVIOUS SESSION CLOSE FUNCTION
-//====================================================
 
 f_prevClose(string sym) =>
     [c0, d0, c1, d1] = request.security(
@@ -73,10 +53,6 @@ f_prevClose(string sym) =>
         result := c1
 
     result
-
-//====================================================
-// 6. REQUIRED OPTION CONTRACTS
-//====================================================
 
 float cePlus100 = na
 float cePlus200 = na
@@ -111,10 +87,6 @@ if validSymbol and strikeOk
     ceMinus200 := f_prevClose(f_symbol("C", strike - 200))
     ceMinus300 := f_prevClose(f_symbol("C", strike - 300))
 
-//====================================================
-// 7. SUPPORT AND RESISTANCE CALCULATIONS
-//====================================================
-
 float S1 = (cePlus100 + peMinus100) / 2
 float S2 = (cePlus200 + peMinus200) / 2
 float S3 = (cePlus300 + peMinus300) / 2
@@ -123,20 +95,12 @@ float R1 = (pePlus100 + ceMinus100) / 2
 float R2 = (pePlus200 + ceMinus200) / 2
 float R3 = (pePlus300 + ceMinus300) / 2
 
-//====================================================
-// 8. SESSION BOUNDARIES
-//====================================================
-
 var int sessionStart = na
 
 if timeframe.change("D") or na(sessionStart)
     sessionStart := time
 
 int sessionEnd = time_close("D")
-
-//====================================================
-// 9. DRAW SIX SUPPORT / RESISTANCE LINES
-//====================================================
 
 var line[] srLines = array.new_line()
 var label[] srLabels = array.new_label()
@@ -187,10 +151,6 @@ if barstate.islast
 
                     array.push(srLabels, newLabel)
 
-//====================================================
-// 10. LIVE AVG FOR EXACT CURRENT STRIKE
-//====================================================
-
 string avgCESymbol = validSymbol and strikeOk ? f_symbol("C", strike) : ""
 string avgPESymbol = validSymbol and strikeOk ? f_symbol("P", strike) : ""
 
@@ -211,10 +171,6 @@ string avgPESymbol = validSymbol and strikeOk ? f_symbol("P", strike) : ""
 )
 
 float avgPrice = not na(avgCE) and not na(avgPE) and not na(avgCEDay) and not na(avgPEDay) and avgCEDay == today and avgPEDay == today ? (avgCE + avgPE) / 2 : na
-
-//====================================================
-// 11. DRAW LIVE AVG LINE
-//====================================================
 
 var line avgLine = na
 var label avgLabel = na
@@ -247,10 +203,6 @@ if barstate.islast
                  color=avgColor,
                  textcolor=color.white
             )
-
-//====================================================
-// 12. STATUS TABLE
-//====================================================
 
 var table status = table.new(position.top_right, 2, 5, border_width=1)
 
