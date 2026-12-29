@@ -1,0 +1,271 @@
+
+ //@version=6
+indicator("NIFTY Options Support Resistance + AVG", overlay=true, max_lines_count=7, max_labels_count=7)
+
+//====================================================
+// 1. INPUTS
+//====================================================
+
+int STEP = 100
+
+bool showLabels = input.bool(true, "Show Price Labels")
+color supportColor = input.color(color.green, "Support Color")
+color resistanceColor = input.color(color.red, "Resistance Color")
+color avgColor = input.color(color.blue, "AVG Color")
+
+//====================================================
+// 2. CURRENT OPTION CONTRACT DETECTION
+//====================================================
+
+string ticker = syminfo.ticker
+string prefix = syminfo.prefix
+
+bool validSymbol = str.match(ticker, "^NIFTY[0-9]{6}[CP][0-9]+$") == ticker
+
+string optionType = validSymbol ? str.substring(ticker, 12, 13) : ""
+string expiryCode = validSymbol ? str.substring(ticker, 5, 11) : ""
+
+float strikeFloat = validSymbol ? str.tonumber(str.substring(ticker, 13)) : na
+int strike = na(strikeFloat) ? na : int(strikeFloat)
+
+bool strikeOk = not na(strike) and strike > 3 * STEP
+
+//====================================================
+// 3. SYMBOL GENERATOR
+//====================================================
+
+f_symbol(string type, int k) =>
+    prefix + ":NIFTY" + expiryCode + type + str.tostring(k)
+
+//====================================================
+// 4. PREVIOUS TRADING SESSION DETECTION
+//====================================================
+
+[idxDay, idxPrevDay] = request.security(
+     prefix + ":NIFTY",
+     "D",
+     [time_tradingday, time_tradingday[1]],
+     lookahead=barmerge.lookahead_on,
+     ignore_invalid_symbol=true
+)
+
+int today = time_tradingday
+int prevDay = idxDay < today ? idxDay : idxPrevDay
+
+//====================================================
+// 5. PREVIOUS SESSION CLOSE FUNCTION
+//====================================================
+
+f_prevClose(string sym) =>
+    [c0, d0, c1, d1] = request.security(
+         sym,
+         "D",
+         [close, time_tradingday, close[1], time_tradingday[1]],
+         lookahead=barmerge.lookahead_on,
+         ignore_invalid_symbol=true
+    )
+
+    float result = na
+
+    if d0 == prevDay
+        result := c0
+    else if d1 == prevDay
+        result := c1
+
+    result
+
+//====================================================
+// 6. REQUIRED OPTION CONTRACTS
+//====================================================
+
+float cePlus100 = na
+float cePlus200 = na
+float cePlus300 = na
+
+float peMinus100 = na
+float peMinus200 = na
+float peMinus300 = na
+
+float pePlus100 = na
+float pePlus200 = na
+float pePlus300 = na
+
+float ceMinus100 = na
+float ceMinus200 = na
+float ceMinus300 = na
+
+if validSymbol and strikeOk
+    cePlus100 := f_prevClose(f_symbol("C", strike + 100))
+    cePlus200 := f_prevClose(f_symbol("C", strike + 200))
+    cePlus300 := f_prevClose(f_symbol("C", strike + 300))
+
+    peMinus100 := f_prevClose(f_symbol("P", strike - 100))
+    peMinus200 := f_prevClose(f_symbol("P", strike - 200))
+    peMinus300 := f_prevClose(f_symbol("P", strike - 300))
+
+    pePlus100 := f_prevClose(f_symbol("P", strike + 100))
+    pePlus200 := f_prevClose(f_symbol("P", strike + 200))
+    pePlus300 := f_prevClose(f_symbol("P", strike + 300))
+
+    ceMinus100 := f_prevClose(f_symbol("C", strike - 100))
+    ceMinus200 := f_prevClose(f_symbol("C", strike - 200))
+    ceMinus300 := f_prevClose(f_symbol("C", strike - 300))
+
+//====================================================
+// 7. SUPPORT AND RESISTANCE CALCULATIONS
+//====================================================
+
+float S1 = (cePlus100 + peMinus100) / 2
+float S2 = (cePlus200 + peMinus200) / 2
+float S3 = (cePlus300 + peMinus300) / 2
+
+float R1 = (pePlus100 + ceMinus100) / 2
+float R2 = (pePlus200 + ceMinus200) / 2
+float R3 = (pePlus300 + ceMinus300) / 2
+
+//====================================================
+// 8. SESSION BOUNDARIES
+//====================================================
+
+var int sessionStart = na
+
+if timeframe.change("D") or na(sessionStart)
+    sessionStart := time
+
+int sessionEnd = time_close("D")
+
+//====================================================
+// 9. DRAW SIX SUPPORT / RESISTANCE LINES
+//====================================================
+
+var line[] srLines = array.new_line()
+var label[] srLabels = array.new_label()
+
+if barstate.islast
+    if array.size(srLines) > 0
+        for i = 0 to array.size(srLines) - 1
+            line.delete(array.get(srLines, i))
+        array.clear(srLines)
+
+    if array.size(srLabels) > 0
+        for i = 0 to array.size(srLabels) - 1
+            label.delete(array.get(srLabels, i))
+        array.clear(srLabels)
+
+    if validSymbol and strikeOk and not na(sessionStart) and not na(sessionEnd)
+        float[] levels = array.from(S1, S2, S3, R1, R2, R3)
+        string[] names = array.from("S1", "S2", "S3", "R1", "R2", "R3")
+
+        for i = 0 to 5
+            float level = array.get(levels, i)
+
+            if not na(level)
+                color lineColor = i < 3 ? supportColor : resistanceColor
+
+                line newLine = line.new(
+                     sessionStart,
+                     level,
+                     sessionEnd,
+                     level,
+                     xloc=xloc.bar_time,
+                     color=lineColor,
+                     width=2
+                )
+
+                array.push(srLines, newLine)
+
+                if showLabels
+                    label newLabel = label.new(
+                         sessionEnd,
+                         level,
+                         array.get(names, i) + " " + str.tostring(level, "#.##"),
+                         xloc=xloc.bar_time,
+                         style=label.style_label_left,
+                         color=lineColor,
+                         textcolor=color.white
+                    )
+
+                    array.push(srLabels, newLabel)
+
+//====================================================
+// 10. LIVE AVG FOR EXACT CURRENT STRIKE
+//====================================================
+
+string avgCESymbol = validSymbol and strikeOk ? f_symbol("C", strike) : ""
+string avgPESymbol = validSymbol and strikeOk ? f_symbol("P", strike) : ""
+
+[avgCE, avgCEDay] = request.security(
+     avgCESymbol,
+     timeframe.period,
+     [close, time_tradingday],
+     gaps=barmerge.gaps_off,
+     ignore_invalid_symbol=true
+)
+
+[avgPE, avgPEDay] = request.security(
+     avgPESymbol,
+     timeframe.period,
+     [close, time_tradingday],
+     gaps=barmerge.gaps_off,
+     ignore_invalid_symbol=true
+)
+
+float avgPrice = not na(avgCE) and not na(avgPE) and not na(avgCEDay) and not na(avgPEDay) and avgCEDay == today and avgPEDay == today ? (avgCE + avgPE) / 2 : na
+
+//====================================================
+// 11. DRAW LIVE AVG LINE
+//====================================================
+
+var line avgLine = na
+var label avgLabel = na
+
+if barstate.islast
+    if not na(avgLine)
+        line.delete(avgLine)
+
+    if not na(avgLabel)
+        label.delete(avgLabel)
+
+    if not na(avgPrice) and validSymbol and strikeOk and not na(sessionStart) and not na(sessionEnd)
+        avgLine := line.new(
+             sessionStart,
+             avgPrice,
+             sessionEnd,
+             avgPrice,
+             xloc=xloc.bar_time,
+             color=avgColor,
+             width=2
+        )
+
+        if showLabels
+            avgLabel := label.new(
+                 sessionEnd,
+                 avgPrice,
+                 "AVG " + str.tostring(avgPrice, "#.##"),
+                 xloc=xloc.bar_time,
+                 style=label.style_label_left,
+                 color=avgColor,
+                 textcolor=color.white
+            )
+
+//====================================================
+// 12. STATUS TABLE
+//====================================================
+
+var table status = table.new(position.top_right, 2, 5, border_width=1)
+
+if barstate.islast
+    table.cell(status, 0, 0, "NIFTY OPTION", bgcolor=color.black, text_color=color.white)
+    table.cell(status, 1, 0, validSymbol ? optionType : "INVALID", bgcolor=color.black, text_color=color.white)
+
+    table.cell(status, 0, 1, "Strike")
+    table.cell(status, 1, 1, na(strikeFloat) ? "N/A" : str.tostring(strike))
+
+    table.cell(status, 0, 2, "Expiry")
+    table.cell(status, 1, 2, validSymbol ? expiryCode : "N/A")
+
+    table.cell(status, 0, 3, "AVG")
+    table.cell(status, 1, 3, na(avgPrice) ? "Waiting..." : str.tostring(avgPrice, "#.##"))
+
+    table.cell(status, 0, 4, "S/R Status")
+    table.cell(status, 1, 4, validSymbol and strikeOk ? "Active" : "Invalid symbol")
